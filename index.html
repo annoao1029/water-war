@@ -4,12 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>泰國潑水節：曼谷水戰大亂鬥</title>
+  <!-- Leaflet 真實互動衛星地圖 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     body {
       margin: 0; padding: 0;
       font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
-      background: linear-gradient(135deg, #0077b6, #00b4d8, #48cae4);
+      background: linear-gradient(135deg, #003049, #005f73, #0a9396);
       height: 100vh; overflow: hidden;
       display: flex; align-items: center; justify-content: center;
     }
@@ -17,44 +20,112 @@
       position: relative;
       width: 100%; max-width: 820px; height: 100vh; max-height: 580px;
       border: 6px solid #fff; border-radius: 22px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
       overflow: hidden; background: #023e8a;
     }
+
+    /* === 1. Google Maps 風格真實衛星地圖畫面 === */
     #map-screen {
       position: absolute; inset: 0;
-      background: linear-gradient(180deg, #caf0f8 0%, #90e0ef 50%, #48cae4 100%);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      z-index: 40; padding: 16px; transition: opacity 0.4s;
+      z-index: 40; background: #0b2545;
+      transition: opacity 0.4s;
     }
-    #map-screen h1 {
-      margin: 0 0 6px; font-size: 28px; color: #023e8a;
-      text-shadow: 0 2px 0 #fff;
-    }
-    #map-screen p {
-      margin: 0 0 12px; font-size: 15px; font-weight: 700; color: #0077b6;
-      background: rgba(255,255,255,0.78); padding: 5px 16px; border-radius: 999px;
-    }
-    .map-wrap {
-      position: relative; width: 320px; height: 420px;
-      display: flex; align-items: center; justify-content: center;
-    }
-    svg.thailand-map {
+    #leaflet-map {
+      position: absolute; inset: 0;
       width: 100%; height: 100%;
-      filter: drop-shadow(0 12px 16px rgba(2,62,138,0.28));
+      z-index: 1;
     }
-    .city-dot { cursor: pointer; transition: transform 0.15s; }
-    .city-dot:hover { transform: scale(1.15); }
-    .pulse-ring {
-      transform-origin: 145px 215px;
-      animation: pulse 1.3s infinite ease-out;
+    /* 頂部懸浮搜尋欄 */
+    .gmap-searchbar {
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 1000;
+      background: #fff; color: #202124;
+      padding: 10px 18px; border-radius: 28px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.28);
+      display: flex; align-items: center; gap: 10px;
+      font-size: 14px; font-weight: 700; white-space: nowrap;
+      max-width: 92%;
     }
-    @keyframes pulse {
-      0% { transform: scale(0.7); opacity: 0.95; }
-      100% { transform: scale(2.4); opacity: 0; }
+    .gmap-searchbar span.pin { font-size: 18px; }
+    .gmap-searchbar span.sub { color: #1a73e8; font-weight: 800; }
+
+    /* 左下角控制面板：圖層切換與重新定位 */
+    .gmap-controls {
+      position: absolute; bottom: 20px; left: 16px;
+      z-index: 1000;
+      display: flex; gap: 8px; flex-wrap: wrap;
     }
+    .gmap-btn {
+      background: #fff; color: #202124;
+      border: 2px solid rgba(0,0,0,0.12);
+      border-radius: 10px; padding: 8px 14px;
+      font-size: 13px; font-weight: 800; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.25);
+      transition: transform 0.1s, background 0.15s;
+    }
+    .gmap-btn:hover { background: #f1f3f4; }
+    .gmap-btn.active { background: #1a73e8; color: #fff; border-color: #1a73e8; }
+
+    /* 右下角直接開戰備援按鈕 */
+    .gmap-skip-btn {
+      position: absolute; bottom: 20px; right: 16px;
+      z-index: 1000;
+      background: linear-gradient(135deg, #ff4d6d, #ff758f);
+      color: #fff; border: 2px solid #fff;
+      border-radius: 999px; padding: 9px 18px;
+      font-size: 13px; font-weight: 900; cursor: pointer;
+      box-shadow: 0 4px 14px rgba(255,77,109,0.45);
+    }
+
+    /* 離線/阻擋提示 */
+    #map-fallback {
+      display: none; position: absolute; inset: 0; z-index: 500;
+      background: radial-gradient(circle at 50% 45%, #0c4f73 0%, #062b44 60%, #031926 100%);
+      color: #e0fbfc; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+    }
+    #map-fallback h2 { margin: 0 0 8px; }
+    #map-fallback p { margin: 0 0 18px; font-size: 14px; color: #90e0ef; max-width: 420px; line-height: 1.5; }
+
+    /* 自訂 Leaflet 地標樣式 */
+    .bkk-marker-wrap {
+      display: flex; flex-direction: column; align-items: center;
+      cursor: pointer; transform: translate(-50%, -85%);
+    }
+    .bkk-pulse {
+      position: absolute; top: 50%; left: 50%;
+      width: 26px; height: 26px; margin: -13px 0 0 -13px;
+      border-radius: 50%; background: rgba(255, 77, 109, 0.65);
+      animation: bkkPulse 1.3s infinite ease-out;
+    }
+    @keyframes bkkPulse {
+      0% { transform: scale(0.8); opacity: 0.95; }
+      100% { transform: scale(2.8); opacity: 0; }
+    }
+    .bkk-label {
+      background: #ff4d6d; color: #fff; font-weight: 900; font-size: 13px;
+      padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+      border: 2px solid #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      margin-bottom: 4px;
+    }
+    .bkk-dot {
+      position: relative; width: 16px; height: 16px;
+      background: #ff4d6d; border: 3px solid #fff; border-radius: 50%;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+    }
+    .other-label {
+      background: rgba(255,255,255,0.92); color: #023e8a;
+      font-weight: 800; font-size: 11px; padding: 2px 8px;
+      border-radius: 999px; border: 1.5px solid #023e8a;
+      white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      cursor: pointer;
+    }
+
     #map-toast {
-      position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
-      background: rgba(2,62,138,0.92); color: #fff; padding: 8px 18px;
+      position: absolute; top: 68px; left: 50%; transform: translateX(-50%);
+      z-index: 1100;
+      background: rgba(3, 25, 38, 0.94); border: 1px solid #00b4d8;
+      color: #e0fbfc; padding: 8px 18px;
       border-radius: 999px; font-size: 14px; font-weight: 700;
       opacity: 0; pointer-events: none; transition: opacity 0.25s; white-space: nowrap;
     }
@@ -62,8 +133,10 @@
       position: absolute; top: 50%; left: 50%; width: 20px; height: 20px;
       background: radial-gradient(circle, #90e0ef 0%, #00b4d8 60%, #0077b6 100%);
       border-radius: 50%; transform: translate(-50%, -50%) scale(0);
-      z-index: 60; pointer-events: none; transition: transform 0.55s ease-in-out, opacity 0.35s;
+      z-index: 2000; pointer-events: none; transition: transform 0.55s ease-in-out, opacity 0.35s;
     }
+
+    /* === 2. 遊戲主畫面 === */
     canvas#gameCanvas {
       display: block; width: 100%; height: 100%; cursor: crosshair;
       background: #f6bd60;
@@ -139,50 +212,28 @@
 </head>
 <body>
   <div id="app">
-    <!-- 1. 互動式泰國地圖畫面 -->
+    <!-- 1. Google Maps 風格真實衛星地圖畫面 -->
     <div id="map-screen">
-      <h1>🇹🇭 泰國潑水節：尋找曼谷</h1>
-      <p>請點擊地圖上閃閃發光的「曼谷」進入水戰！</p>
-      <div class="map-wrap">
-        <svg class="thailand-map" viewBox="0 0 300 420" xmlns="http://www.w3.org/2000/svg">
-          <!-- 指南針 -->
-          <g transform="translate(250, 48)">
-            <circle cx="0" cy="0" r="20" fill="rgba(255,255,255,0.75)" stroke="#023e8a" stroke-width="2"/>
-            <polygon points="0,-15 5,0 0,-3 -5,0" fill="#ff4d6d"/>
-            <polygon points="0,15 5,0 0,3 -5,0" fill="#023e8a"/>
-            <text x="0" y="-23" text-anchor="middle" font-size="11" font-weight="900" fill="#023e8a">N</text>
-          </g>
-          <!-- 泰國大象頭輪廓 -->
-          <path d="M112,26 C135,16 168,24 185,48 C196,64 205,78 228,84 C252,92 272,118 274,142 C276,162 252,175 232,178 C215,180 206,196 198,210 C190,224 166,228 152,222 C142,218 134,230 132,248 C129,272 138,295 148,318 C158,342 178,368 172,386 C166,400 144,398 132,386 C120,374 114,344 106,318 C98,292 92,266 94,242 C96,222 108,212 104,196 C100,178 78,162 74,140 C68,112 78,86 88,64 C96,46 100,32 112,26 Z"
-                fill="#ffe599" stroke="#023e8a" stroke-width="4" stroke-linejoin="round"/>
-          <!-- 裝飾地區紋理線 -->
-          <path d="M108,95 Q150,115 190,92" fill="none" stroke="rgba(2,62,138,0.18)" stroke-width="2" stroke-dasharray="4 4"/>
-          <path d="M98,175 Q148,195 195,182" fill="none" stroke="rgba(2,62,138,0.18)" stroke-width="2" stroke-dasharray="4 4"/>
-
-          <!-- 清邁 -->
-          <g class="city-dot" onclick="showMapToast('這裡是清邁！北方的玫瑰，這次我們要去曼谷潑水喔！')">
-            <circle cx="118" cy="78" r="8" fill="#06d6a0" stroke="#fff" stroke-width="2.5"/>
-            <text x="118" y="64" text-anchor="middle" font-size="13" font-weight="800" fill="#023e8a">清邁</text>
-          </g>
-          <!-- 芭達雅 -->
-          <g class="city-dot" onclick="showMapToast('這裡是芭達雅海灘！往西北邊找發光的曼谷吧！')">
-            <circle cx="176" cy="240" r="7" fill="#118ab2" stroke="#fff" stroke-width="2"/>
-            <text x="212" y="244" text-anchor="middle" font-size="12" font-weight="800" fill="#023e8a">芭達雅</text>
-          </g>
-          <!-- 普吉島 -->
-          <g class="city-dot" onclick="showMapToast('這裡是普吉島！海很美，但今天的主戰場在曼谷！')">
-            <circle cx="104" cy="340" r="7" fill="#f77f00" stroke="#fff" stroke-width="2"/>
-            <text x="72" y="344" text-anchor="middle" font-size="12" font-weight="800" fill="#023e8a">普吉島</text>
-          </g>
-
-          <!-- 曼谷（可點擊進入遊戲） -->
-          <g class="city-dot" onclick="enterBangkok()">
-            <circle class="pulse-ring" cx="145" cy="215" r="14" fill="#ff4d6d" opacity="0.6"/>
-            <circle cx="145" cy="215" r="11" fill="#ff4d6d" stroke="#fff" stroke-width="3"/>
-            <text x="145" y="196" text-anchor="middle" font-size="16" font-weight="900" fill="#c9184a">★ 曼谷</text>
-          </g>
-        </svg>
+      <div class="gmap-searchbar">
+        <span class="pin">🔍</span>
+        <span>泰國潑水節：尋找 <span class="sub">曼谷 (Bangkok)</span> 點擊開戰</span>
       </div>
+
+      <div id="leaflet-map"></div>
+
+      <div id="map-fallback">
+        <h2>🛰️ 衛星地圖載入受限</h2>
+        <p>目前的網路或預覽環境可能阻擋了外部地圖圖資。上傳到 GitHub Pages 後即可完整顯示 Google Maps 風格真實衛星地圖！</p>
+        <button class="btn btn-primary" onclick="enterBangkokDirect()">直接進入曼谷水戰！</button>
+      </div>
+
+      <div class="gmap-controls">
+        <button class="gmap-btn active" id="btn-satellite">🛰️ 衛星</button>
+        <button class="gmap-btn" id="btn-street">🗺️ 街道</button>
+        <button class="gmap-btn" id="btn-recenter">📍 重新定位泰國</button>
+      </div>
+
+      <button class="gmap-skip-btn" onclick="enterBangkokDirect()">直接開戰 💦</button>
       <div id="map-toast"></div>
     </div>
 
@@ -222,7 +273,7 @@
       </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="start-btn">開始曼谷水戰！</button>
-        <button class="btn btn-secondary" id="back-map-btn">回到泰國地圖</button>
+        <button class="btn btn-secondary" id="back-map-btn">回到衛星地圖</button>
       </div>
     </div>
   </div>
@@ -234,6 +285,7 @@
 
     const mapScreen = document.getElementById('map-screen');
     const mapToast = document.getElementById('map-toast');
+    const mapFallback = document.getElementById('map-fallback');
     const waterWipe = document.getElementById('water-wipe');
     const hud = document.getElementById('hud');
     const mobileHint = document.getElementById('mobile-hint');
@@ -291,16 +343,16 @@
       }
     }
 
-    // === 互動地圖邏輯 ===
+    // === 互動提示 & 轉場 ===
     let toastTimer = null;
-    window.showMapToast = function(msg) {
+    function showMapToast(msg) {
       mapToast.textContent = msg;
       mapToast.style.opacity = '1';
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => mapToast.style.opacity = '0', 2200);
-    };
+    }
 
-    window.enterBangkok = function() {
+    function triggerSplashTransition() {
       playSound('fever');
       waterWipe.style.opacity = '1';
       waterWipe.style.transform = 'translate(-50%, -50%) scale(85)';
@@ -314,14 +366,108 @@
         waterWipe.style.opacity = '0';
         setTimeout(() => { waterWipe.style.transform = 'translate(-50%, -50%) scale(0)'; }, 350);
       }, 480);
+    }
+
+    window.enterBangkokDirect = function() {
+      triggerSplashTransition();
     };
+
+    // === 初始化 Leaflet 真實衛星地圖 ===
+    let map = null;
+    const THAILAND_CENTER = [13.5, 101.0];
+    const BANGKOK_COORD = [13.7563, 100.5018];
+
+    function initMap() {
+      if (typeof L === 'undefined') {
+        mapFallback.style.display = 'flex';
+        return;
+      }
+      try {
+        map = L.map('leaflet-map', {
+          center: THAILAND_CENTER,
+          zoom: 6,
+          zoomControl: true
+        });
+
+        const satLayer = L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          { attribution: 'Tiles © Esri', maxZoom: 18 }
+        );
+        const streetLayer = L.tileLayer(
+          'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+          { attribution: '© OpenStreetMap © CARTO', maxZoom: 19 }
+        );
+
+        satLayer.addTo(map);
+
+        const btnSat = document.getElementById('btn-satellite');
+        const btnStr = document.getElementById('btn-street');
+        const btnRecenter = document.getElementById('btn-recenter');
+
+        btnSat.addEventListener('click', () => {
+          if (map.hasLayer(streetLayer)) map.removeLayer(streetLayer);
+          if (!map.hasLayer(satLayer)) satLayer.addTo(map);
+          btnSat.classList.add('active');
+          btnStr.classList.remove('active');
+        });
+        btnStr.addEventListener('click', () => {
+          if (map.hasLayer(satLayer)) map.removeLayer(satLayer);
+          if (!map.hasLayer(streetLayer)) streetLayer.addTo(map);
+          btnStr.classList.add('active');
+          btnSat.classList.remove('active');
+        });
+        btnRecenter.addEventListener('click', () => {
+          map.flyTo(THAILAND_CENTER, 6, { duration: 1.0 });
+        });
+
+        // 曼谷主標記
+        const bkkIcon = L.divIcon({
+          className: '',
+          html: `<div class="bkk-marker-wrap">
+                   <div class="bkk-label">★ 曼谷 (點我開戰)</div>
+                   <div class="bkk-dot"><div class="bkk-pulse"></div></div>
+                 </div>`,
+          iconSize: [0, 0]
+        });
+        const bkkMarker = L.marker(BANGKOK_COORD, { icon: bkkIcon }).addTo(map);
+        bkkMarker.on('click', () => {
+          map.flyTo(BANGKOK_COORD, 12, { duration: 1.1 });
+          setTimeout(triggerSplashTransition, 950);
+        });
+
+        // 其他參考城市標記
+        const cities = [
+          { name: '清邁', coord: [18.7883, 98.9853], msg: '這裡是清邁！北方的玫瑰，這次我們要去曼谷潑水喔！' },
+          { name: '芭達雅', coord: [12.9236, 100.8825], msg: '這裡是芭達雅海灘！往西北邊找發光的曼谷吧！' },
+          { name: '普吉島', coord: [7.8804, 98.3923], msg: '這裡是普吉島！海很美，但今天的主戰場在曼谷！' }
+        ];
+        cities.forEach(c => {
+          const icon = L.divIcon({
+            className: '',
+            html: `<div class="other-label">${c.name}</div>`,
+            iconSize: [0, 0]
+          });
+          L.marker(c.coord, { icon }).addTo(map).on('click', () => showMapToast(c.msg));
+        });
+      } catch (err) {
+        mapFallback.style.display = 'flex';
+      }
+    }
+
+    initMap();
 
     backMapBtn.addEventListener('click', () => {
       gameActive = false;
       overlay.style.display = 'none';
       hud.style.display = 'none';
       mobileHint.style.display = 'none';
-      mapScreen.style.display = 'flex';
+      mapScreen.style.display = 'block';
+      if (map) {
+        setTimeout(() => {
+          map.invalidateSize();
+          map.setView(THAILAND_CENTER, 6);
+        }, 100);
+      }
     });
 
     // === 遊戲狀態 ===
@@ -425,88 +571,51 @@
       }, 1100);
     }
 
-    // === 繪製傳統泰裝 Q 版角色 ===
     function drawThaiCharacter(x, y, angle, mainColor, sashColor, isPlayer = false) {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
-
-      // 陰影
       ctx.fillStyle = 'rgba(0,0,0,0.22)';
       ctx.beginPath(); ctx.ellipse(-2, 4, 18, 15, 0, 0, Math.PI * 2); ctx.fill();
-
-      // 泰式長裙 / 沙龍 (Sinh)
       ctx.fillStyle = mainColor;
       ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.5;
       ctx.stroke();
-
-      // 泰式披肩 (Sabai) 斜帶
       ctx.strokeStyle = sashColor; ctx.lineWidth = 7;
       ctx.beginPath(); ctx.moveTo(-10, -10); ctx.lineTo(10, 10); ctx.stroke();
-
-      // 頭部
       ctx.fillStyle = '#f3c6a5';
       ctx.beginPath(); ctx.arc(2, 0, 10, 0, Math.PI * 2); ctx.fill();
-
-      // 頭髮
       ctx.fillStyle = '#2b2d42';
       ctx.beginPath(); ctx.arc(-1, 0, 10.5, Math.PI * 0.55, Math.PI * 1.45); ctx.fill();
-
-      // 墨鏡（主角專屬酷造型）
       if (isPlayer) {
-        ctx.fillStyle = '#111';
-        ctx.fillRect(6, -7, 4, 14);
-        ctx.fillStyle = '#ffd166';
-        ctx.fillRect(5, -6, 2, 3);
-        ctx.fillRect(5, 3, 2, 3);
-        // 水槍
-        ctx.fillStyle = '#00b4d8';
-        ctx.fillRect(10, 4, 18, 7);
-        ctx.fillStyle = '#ff4d6d';
-        ctx.fillRect(18, 2, 7, 11);
+        ctx.fillStyle = '#111'; ctx.fillRect(6, -7, 4, 14);
+        ctx.fillStyle = '#ffd166'; ctx.fillRect(5, -6, 2, 3); ctx.fillRect(5, 3, 2, 3);
+        ctx.fillStyle = '#00b4d8'; ctx.fillRect(10, 4, 18, 7);
+        ctx.fillStyle = '#ff4d6d'; ctx.fillRect(18, 2, 7, 11);
       } else {
-        // 頭花 / 金色髮飾
         ctx.fillStyle = '#ffd166';
         ctx.beginPath(); ctx.arc(-5, -8, 4, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
     }
 
-    // === 繪製曼谷街頭場景裝飾 ===
     function drawScene() {
-      // 柏油馬路底色
       ctx.fillStyle = feverTime > 0 ? '#a8dadc' : '#f4d58d';
       ctx.fillRect(0, 0, W, H);
-
-      // 兩側人行道
       ctx.fillStyle = '#e9c46a';
       ctx.fillRect(0, 0, W, 62);
       ctx.fillRect(0, H - 62, W, 62);
-
-      // 斑馬線
       ctx.fillStyle = 'rgba(255,255,255,0.62)';
-      for (let i = 0; i < 6; i++) {
-        ctx.fillRect(W / 2 - 42, 85 + i * 74, 84, 34);
-      }
-
-      // 街邊反光水窪
+      for (let i = 0; i < 6; i++) ctx.fillRect(W / 2 - 42, 85 + i * 74, 84, 34);
       ctx.fillStyle = 'rgba(72,202,228,0.32)';
       ctx.beginPath(); ctx.ellipse(250, 210, 56, 28, 0.2, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.ellipse(585, 360, 68, 30, -0.15, 0, Math.PI * 2); ctx.fill();
-
-      // 雞蛋花瓣
       for (const p of petals) {
-        ctx.save();
-        ctx.translate(p.x, p.y); ctx.rotate(p.rot);
-        ctx.fillStyle = '#fff';
-        ctx.beginPath(); ctx.ellipse(0, 0, p.r, p.r * 0.65, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ffd166';
-        ctx.beginPath(); ctx.arc(0, 0, 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(0, 0, p.r, p.r * 0.65, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(0, 0, 1.5, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
-
-      // 頂部小吃攤遮陽棚
       const stalls = [
         { x: 165, c1: '#ff4d6d', c2: '#fff', label: '泰奶攤' },
         { x: 355, c1: '#06d6a0', c2: '#fff', label: '芒果飯' },
@@ -517,12 +626,9 @@
           ctx.fillStyle = k % 2 === 0 ? s.c1 : s.c2;
           ctx.fillRect(s.x + k * 24, 0, 24, 38);
         }
-        ctx.fillStyle = '#023e8a'; ctx.font = 'bold 11px sans-serif';
-        ctx.textAlign = 'center';
+        ctx.fillStyle = '#023e8a'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
         ctx.fillText(s.label, s.x + 60, 52);
       }
-
-      // 發光泰式燈籠串
       for (let lx = 60; lx < W; lx += 110) {
         const glow = 0.75 + Math.sin(animFrame * 0.08 + lx) * 0.2;
         ctx.fillStyle = `rgba(255, 209, 102, ${glow * 0.4})`;
@@ -530,8 +636,6 @@
         ctx.fillStyle = lx % 220 === 0 ? '#ff4d6d' : '#ffd166';
         ctx.beginPath(); ctx.arc(lx, H - 18, 9, 0, Math.PI * 2); ctx.fill();
       }
-
-      // 角落搖曳椰子樹葉
       const sway = Math.sin(animFrame * 0.04) * 0.06;
       const drawPalm = (px, py) => {
         ctx.save(); ctx.translate(px, py); ctx.rotate(sway);
@@ -540,22 +644,16 @@
           ctx.rotate(Math.PI / 3);
           ctx.beginPath(); ctx.ellipse(22, 0, 24, 7, 0, 0, Math.PI * 2); ctx.fill();
         }
-        ctx.fillStyle = '#6c584c';
-        ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#6c584c'; ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       };
-      drawPalm(34, 36); drawPalm(W - 34, 36);
-      drawPalm(34, H - 36); drawPalm(W - 34, H - 36);
-
-      // 超大冰水桶補給站
+      drawPalm(34, 36); drawPalm(W - 34, 36); drawPalm(34, H - 36); drawPalm(W - 34, H - 36);
       for (const st of refillStations) {
         const pulse = 1 + Math.sin(animFrame * 0.1) * 0.12;
         ctx.strokeStyle = 'rgba(0,180,216,0.55)'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(st.x, st.y, st.r * pulse + 8, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = '#0077b6';
-        ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#90e0ef';
-        ctx.beginPath(); ctx.arc(st.x, st.y, st.r - 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0077b6'; ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#90e0ef'; ctx.beginPath(); ctx.arc(st.x, st.y, st.r - 6, 0, Math.PI * 2); ctx.fill();
         ctx.font = '24px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('🧊', st.x, st.y);
       }
@@ -564,29 +662,22 @@
     function update() {
       animFrame++;
       if (!gameActive) return;
-
       if (shakeTime > 0) shakeTime--;
       if (feverTime > 0) {
         feverTime--;
         comboBadge.classList.add('fever');
         if (raindrops.length < 70) raindrops.push({ x: Math.random() * W, y: -10, s: 10 + Math.random() * 8 });
-      } else {
-        comboBadge.classList.remove('fever');
-      }
-
+      } else comboBadge.classList.remove('fever');
       if (player.weaponTimer > 0) {
         player.weaponTimer--;
         if (player.weaponTimer === 0) player.weapon = 'normal';
       }
       if (player.dashCd > 0) player.dashCd--;
       if (player.invuln > 0) player.invuln--;
-
-      // 移動 / 翻滾
       if (player.dashTime > 0) {
         player.dashTime--;
         player.afterimages.push({ x: player.x, y: player.y, angle: player.angle, life: 12 });
-        player.x += player.dashDx * 11;
-        player.y += player.dashDy * 11;
+        player.x += player.dashDx * 11; player.y += player.dashDy * 11;
       } else {
         let mx = 0, my = 0;
         if (keys['w'] || keys['arrowup']) my -= 1;
@@ -594,23 +685,16 @@
         if (keys['a'] || keys['arrowleft']) mx -= 1;
         if (keys['d'] || keys['arrowright']) mx += 1;
         const len = Math.hypot(mx, my);
-        if (len > 0) {
-          player.x += (mx / len) * player.speed;
-          player.y += (my / len) * player.speed;
-        }
+        if (len > 0) { player.x += (mx / len) * player.speed; player.y += (my / len) * player.speed; }
       }
       player.x = Math.max(26, Math.min(W - 26, player.x));
       player.y = Math.max(26, Math.min(H - 26, player.y));
       player.angle = Math.atan2(mouseY - player.y, mouseX - player.x);
-
-      // 補給站自動補水
       for (const st of refillStations) {
         if (Math.hypot(player.x - st.x, player.y - st.y) < st.r + player.r + 14) {
           player.water = Math.min(100, player.water + 1.4);
         }
       }
-
-      // 射擊
       const w = WEAPONS[player.weapon];
       const now = performance.now();
       if (mouseDown && now - lastShot > w.rate && (player.water >= w.cost || feverTime > 0)) {
@@ -620,35 +704,25 @@
         for (let i = 0; i < w.count; i++) {
           const offset = (i - (w.count - 1) / 2) * w.spread;
           const a = player.angle + offset;
-          bullets.push({
-            x: player.x + Math.cos(a) * 20, y: player.y + Math.sin(a) * 20,
-            vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed,
-            r: w.r, dmg: w.dmg, color: w.color, life: 60
-          });
+          bullets.push({ x: player.x + Math.cos(a) * 20, y: player.y + Math.sin(a) * 20, vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, r: w.r, dmg: w.dmg, color: w.color, life: 60 });
         }
       }
-
-      // 子彈更新與碰撞
       for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
-        b.x += b.vx; b.y += b.vy; b.life--;
+        const b = bullets[i]; b.x += b.vx; b.y += b.vy; b.life--;
         let hit = false;
         for (let j = enemies.length - 1; j >= 0; j--) {
           const en = enemies[j];
           if (Math.hypot(b.x - en.x, b.y - en.y) < b.r + en.r) {
-            en.hp -= b.dmg; hit = true;
-            spawnParticles(en.x, en.y, '#00b4d8', 7);
+            en.hp -= b.dmg; hit = true; spawnParticles(en.x, en.y, '#00b4d8', 7);
             if (en.hp <= 0) {
-              playSound('hit');
-              combo++;
+              playSound('hit'); combo++;
               const mult = feverTime > 0 ? 2 : 1;
               if (en.type === 'elephant') {
                 score += 40 * mult; timeLeft += 3;
                 addFloatText(en.x, en.y - 16, `+${40 * mult} / +3s`, '#06d6a0');
               } else {
                 const pts = (en.type === 'bucket' ? 25 : 15) * mult;
-                score += pts;
-                addFloatText(en.x, en.y - 14, `+${pts}`, '#ff4d6d');
+                score += pts; addFloatText(en.x, en.y - 14, `+${pts}`, '#ff4d6d');
                 if (Math.random() < 0.22) {
                   const types = ['shotgun', 'ice', 'elephant'];
                   pickups.push({ x: en.x, y: en.y, type: types[Math.floor(Math.random() * types.length)], life: 420 });
@@ -665,18 +739,13 @@
         }
         if (hit || b.life <= 0 || b.x < 0 || b.x > W || b.y < 0 || b.y > H) bullets.splice(i, 1);
       }
-
-      // 敵人移動與撞擊
       for (let i = enemies.length - 1; i >= 0; i--) {
         const en = enemies[i];
         const a = Math.atan2(player.y - en.y, player.x - en.x);
-        en.angle = a;
-        en.x += Math.cos(a) * en.speed;
-        en.y += Math.sin(a) * en.speed;
+        en.angle = a; en.x += Math.cos(a) * en.speed; en.y += Math.sin(a) * en.speed;
         if (Math.hypot(player.x - en.x, player.y - en.y) < player.r + en.r && en.type !== 'elephant') {
           if (player.invuln <= 0) {
-            hp--; combo = 0; player.invuln = 55; shakeTime = 14;
-            playSound('hurt');
+            hp--; combo = 0; player.invuln = 55; shakeTime = 14; playSound('hurt');
             addFloatText(player.x, player.y - 24, '被潑到了 -1❤️', '#d90429');
             spawnParticles(player.x, player.y, '#ff4d6d', 12);
             if (hp <= 0) endGame('💔 血量歸零！下次記得多翻滾閃避！');
@@ -684,125 +753,82 @@
           enemies.splice(i, 1);
         }
       }
-
-      // 嘟嘟車
       for (let i = tuktuks.length - 1; i >= 0; i--) {
-        const t = tuktuks[i];
-        t.x += t.vx;
+        const t = tuktuks[i]; t.x += t.vx;
         if (Math.abs(player.x - t.x) < t.w / 2 + player.r - 4 && Math.abs(player.y - t.y) < t.h / 2 + player.r - 4) {
           if (player.invuln <= 0) {
-            hp--; combo = 0; player.invuln = 65; shakeTime = 18;
-            playSound('hurt');
+            hp--; combo = 0; player.invuln = 65; shakeTime = 18; playSound('hurt');
             addFloatText(player.x, player.y - 24, '💥 撞到嘟嘟車 -1❤️', '#c9184a');
             if (hp <= 0) endGame('💔 被曼谷嘟嘟車撞飛啦！');
           }
         }
         if (t.x < -120 || t.x > W + 120) tuktuks.splice(i, 1);
       }
-
-      // 撿取武器
       for (let i = pickups.length - 1; i >= 0; i--) {
         const p = pickups[i]; p.life--;
         if (Math.hypot(player.x - p.x, player.y - p.y) < player.r + 18) {
           player.weapon = p.type; player.weaponTimer = 420;
           addFloatText(p.x, p.y - 16, `獲得 ${WEAPONS[p.type].name}!`, '#0077b6');
-          playSound('fever');
-          pickups.splice(i, 1);
+          playSound('fever'); pickups.splice(i, 1);
         } else if (p.life <= 0) pickups.splice(i, 1);
       }
-
-      // 粒子 / 飄字 / 雨滴 / 殘影
       particles = particles.filter(p => { p.x += p.vx; p.y += p.vy; p.life--; return p.life > 0; });
       floatTexts = floatTexts.filter(f => { f.y -= 1.1; f.life--; return f.life > 0; });
       raindrops = raindrops.filter(r => { r.y += r.s; r.x -= 2; return r.y < H + 20; });
       player.afterimages = player.afterimages.filter(a => { a.life--; return a.life > 0; });
-
-      // 更新 HUD
-      scoreEl.textContent = score;
-      hpEl.textContent = Math.max(0, hp);
-      comboEl.textContent = combo;
-      timeEl.textContent = timeLeft;
-      weaponNameEl.textContent = w.name;
-      waterBar.style.width = `${player.water}%`;
+      scoreEl.textContent = score; hpEl.textContent = Math.max(0, hp);
+      comboEl.textContent = combo; timeEl.textContent = timeLeft;
+      weaponNameEl.textContent = w.name; waterBar.style.width = `${player.water}%`;
     }
 
     function draw() {
       ctx.save();
       if (shakeTime > 0) ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-
       drawScene();
-
-      // 道具
       for (const p of pickups) {
-        ctx.fillStyle = 'rgba(255,255,255,0.9)';
-        ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, Math.PI * 2); ctx.fill();
         ctx.font = '18px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(p.type === 'shotgun' ? '🔱' : p.type === 'ice' ? '🧊' : '🌊', p.x, p.y);
       }
-
-      // 翻滾殘影
       for (const a of player.afterimages) {
         ctx.save(); ctx.globalAlpha = a.life / 24;
         drawThaiCharacter(a.x, a.y, a.angle, '#00b4d8', '#ffd166', true);
         ctx.restore();
       }
-
-      // 主角
       ctx.save();
       if (player.invuln > 0 && Math.floor(player.invuln / 4) % 2 === 0) ctx.globalAlpha = 0.55;
       drawThaiCharacter(player.x, player.y, player.angle, '#ff4d6d', '#ffd166', true);
       ctx.restore();
-
-      // 敵人 & 大象
       for (const en of enemies) {
         if (en.type === 'elephant') {
           ctx.font = '44px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText('🐘', en.x, en.y);
         } else {
           drawThaiCharacter(en.x, en.y, en.angle, en.color, '#ffffff', false);
-          if (en.type === 'bucket') {
-            ctx.font = '16px serif'; ctx.fillText('🪣', en.x, en.y - 22);
-          }
+          if (en.type === 'bucket') { ctx.font = '16px serif'; ctx.fillText('🪣', en.x, en.y - 22); }
         }
       }
-
-      // 嘟嘟車
       for (const t of tuktuks) {
         ctx.save(); ctx.translate(t.x, t.y);
         if (t.fromLeft) ctx.scale(-1, 1);
         ctx.font = '48px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('🛺', 0, 0);
-        ctx.restore();
+        ctx.fillText('🛺', 0, 0); ctx.restore();
       }
-
-      // 水彈
       for (const b of bullets) {
-        ctx.fillStyle = b.color;
-        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.beginPath(); ctx.arc(b.x - 2, b.y - 2, b.r * 0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(b.x - 2, b.y - 2, b.r * 0.35, 0, Math.PI * 2); ctx.fill();
       }
-
-      // 水花粒子
       for (const p of particles) {
-        ctx.globalAlpha = p.life / 32;
-        ctx.fillStyle = p.color;
+        ctx.globalAlpha = p.life / 32; ctx.fillStyle = p.color;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
       }
       ctx.globalAlpha = 1;
-
-      // Fever 雨滴
       if (feverTime > 0) {
         ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 2;
-        for (const r of raindrops) {
-          ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x - 5, r.y + 14); ctx.stroke();
-        }
+        for (const r of raindrops) { ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x - 5, r.y + 14); ctx.stroke(); }
       }
-
-      // 飄字
       for (const f of floatTexts) {
-        ctx.globalAlpha = f.life / 42;
-        ctx.font = '900 18px sans-serif'; ctx.textAlign = 'center';
+        ctx.globalAlpha = f.life / 42; ctx.font = '900 18px sans-serif'; ctx.textAlign = 'center';
         ctx.fillStyle = '#fff'; ctx.fillText(f.text, f.x + 1, f.y + 1);
         ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
       }
@@ -810,23 +836,15 @@
       ctx.restore();
     }
 
-    function loop() {
-      update();
-      draw();
-      requestAnimationFrame(loop);
-    }
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
 
     function startGame() {
       score = 0; hp = 5; timeLeft = 45; combo = 0; feverTime = 0;
       player.x = W / 2; player.y = H / 2; player.water = 100;
       player.weapon = 'normal'; player.weaponTimer = 0; player.invuln = 0;
       bullets = []; enemies = []; particles = []; floatTexts = []; pickups = []; tuktuks = []; raindrops = [];
-      gameActive = true;
-      overlay.style.display = 'none';
-      hud.style.display = 'flex';
-      mobileHint.style.display = 'block';
-      tuktukAlert.style.display = 'none';
-
+      gameActive = true; overlay.style.display = 'none'; hud.style.display = 'flex';
+      mobileHint.style.display = 'block'; tuktukAlert.style.display = 'none';
       clearInterval(timerInt); clearInterval(spawnInt); clearInterval(tuktukInt);
       timerInt = setInterval(() => {
         if (!gameActive) return;
@@ -841,13 +859,10 @@
     function endGame(title) {
       gameActive = false;
       clearInterval(timerInt); clearInterval(spawnInt); clearInterval(tuktukInt);
-      tuktukAlert.style.display = 'none';
-      hud.style.display = 'none';
-      mobileHint.style.display = 'none';
+      tuktukAlert.style.display = 'none'; hud.style.display = 'none'; mobileHint.style.display = 'none';
       overlayTitle.textContent = title;
       overlayDesc.textContent = `你在曼谷水戰大亂鬥總共拿了 ${score} 分！`;
-      startBtn.textContent = '再玩一次';
-      overlay.style.display = 'flex';
+      startBtn.textContent = '再玩一次'; overlay.style.display = 'flex';
     }
 
     startBtn.addEventListener('click', startGame);
